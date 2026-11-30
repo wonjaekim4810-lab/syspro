@@ -14,7 +14,6 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
-import java.net.URI
 import java.net.URL
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -31,7 +30,7 @@ class LinkGuardRepository(context: Context) {
     fun updateSettings(transform: (AppSettings) -> AppSettings) = synchronized(lock) {
         val next = transform(mutableSettings.value)
         require(next.serverUrl.length <= 2048) { "서버 주소가 너무 길어요." }
-        if (next.serverUrl.isNotBlank()) validateBase(next.serverUrl)
+        if (next.serverUrl.isNotBlank()) AiServerAddress.normalize(next.serverUrl)
         require(!next.remoteEnabled || next.serverUrl.isNotBlank()) { "먼저 서버 주소를 저장해 주세요." }
         prefs.edit().putString("settings", JSONObject().apply {
             put("protectionEnabled", next.protectionEnabled); put("smsEnabled", next.smsEnabled); put("notificationEnabled", next.notificationEnabled)
@@ -72,13 +71,8 @@ class LinkGuardRepository(context: Context) {
             ScanResult(j.getString("id"), j.getLong("timestamp"), j.getString("originalUrl"), j.getString("normalizedUrl"), j.getInt("score").also { require(it in 0..100) }, RiskLevel.valueOf(j.getString("level")), (0 until r.length()).map { r.getString(it) }, ScanSource.valueOf(j.getString("source")), AnalysisMode.valueOf(j.getString("mode")), if (j.has("modelVersion")) j.getString("modelVersion") else null)
         }.getOrNull() }
     }.getOrDefault(emptyList())
-    private fun validateBase(value: String): String {
-        val normalized = UrlTools.normalize(value.trim()); val uri = URI(normalized)
-        require(uri.scheme == "https" && uri.rawQuery == null && uri.rawFragment == null) { "쿼리·프래그먼트 없는 HTTPS 서버 주소를 입력해 주세요." }
-        return normalized.trimEnd('/')
-    }
     private fun remote(original: String, normalized: String, source: ScanSource, base: String): ScanResult {
-        val connection = URL(validateBase(base) + "/predict").openConnection() as HttpURLConnection
+        val connection = URL(AiServerAddress.normalize(base) + "/predict").openConnection() as HttpURLConnection
         connection.apply { requestMethod = "POST"; connectTimeout = 10_000; readTimeout = 15_000; instanceFollowRedirects = false; doOutput = true; setRequestProperty("Content-Type", "application/json; charset=utf-8"); setRequestProperty("Accept", "application/json") }
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(25)
         val watchdog = scheduler.schedule({ connection.disconnect() }, 25, TimeUnit.SECONDS)
