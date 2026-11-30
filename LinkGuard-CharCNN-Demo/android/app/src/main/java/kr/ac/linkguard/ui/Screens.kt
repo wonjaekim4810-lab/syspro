@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kr.ac.linkguard.core.*
 import kr.ac.linkguard.data.AppSettings
-import java.net.URI
+import kr.ac.linkguard.data.AiServerAddress
 import java.time.Instant
 import java.time.ZoneId
 
@@ -171,22 +171,20 @@ fun SettingsScreen(settings: AppSettings, smsGranted: Boolean, notificationGrant
         InfoNote("자동 감지는 홈에서 보호를 시작한 뒤 작동합니다. 메신저·메일은 알림에 표시된 내용에서만 URL을 추출합니다.", Modifier.padding(top = 12.dp))
         Section("분석 엔진")
         ToggleRow("AI 서버 사용", "꺼짐: 기기 내 로컬 규칙 분석", settings.remoteEnabled) { enabled ->
-            if (enabled && settings.serverUrl.isBlank()) error = "먼저 HTTPS 서버 주소를 저장해 주세요."
+            if (enabled && settings.serverUrl.isBlank()) error = "먼저 AI 서버 주소를 저장해 주세요."
             else onChange { it.copy(remoteEnabled = enabled) }
         }
         OutlinedTextField(server, { server = it.take(2048); error = null }, modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
-            label = { Text("AI 서버 기본 주소") }, placeholder = { Text("https://api.your-domain.com") }, singleLine = true,
+            label = { Text("AI 서버 기본 주소") }, placeholder = { Text(AiServerAddress.addressHint) }, singleLine = true,
             shape = RoundedCornerShape(13.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), isError = error != null)
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)) }
         OutlinedButton({
-            val value = server.trim().trimEnd('/')
-            val valid = runCatching { val parsed = URI(UrlTools.normalize(value)); parsed.scheme == "https" && !parsed.host.isNullOrBlank() && parsed.rawUserInfo == null && parsed.rawQuery == null && parsed.rawFragment == null }.getOrDefault(false)
-            if (value.isNotEmpty() && !valid) error = "인증정보·쿼리가 없는 HTTPS 주소를 입력하세요."
-            else {
-                runCatching { onChange { it.copy(serverUrl = value, remoteEnabled = it.remoteEnabled && value.isNotEmpty()) } }
-                    .onSuccess { server = value; error = null; onSaved() }
-                    .onFailure { error = it.message ?: "서버 주소를 확인해 주세요." }
-            }
+            runCatching {
+                val value = server.trim().let { if (it.isEmpty()) "" else AiServerAddress.normalize(it) }
+                onChange { it.copy(serverUrl = value, remoteEnabled = it.remoteEnabled && value.isNotEmpty()) }
+                value
+            }.onSuccess { value -> server = value; error = null; onSaved() }
+                .onFailure { error = it.message ?: "서버 주소를 확인해 주세요." }
         }, Modifier.fillMaxWidth().padding(top = 10.dp), shape = RoundedCornerShape(13.dp)) { Text("서버 주소 저장") }
         InfoNote("AI 서버를 켜면 추출한 URL만 해당 서버로 전송합니다. 학습된 모델은 별도로 준비해야 하며 연결 오류를 정상 판정으로 바꾸지 않습니다.", Modifier.padding(top = 12.dp))
         Section("데이터 보관")
